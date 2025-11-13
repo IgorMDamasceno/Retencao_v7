@@ -1387,8 +1387,13 @@
           if (records.length === 1) {
             record = records[0];
           }
+          if (idInput) {
+            // Ao selecionar uma operação sugerida, sempre consideramos uma nova configuração
+            // para evitar que o salvamento sobrescreva automaticamente o registro existente
+            // sugerido. A edição explícita continua disponível através do botão "Editar" na tabela.
+            idInput.value = '';
+          }
           if (record) {
-            if (idInput) idInput.value = record.id || '';
             if (companyInput) companyInput.value = record.companyId || '';
             if (domainInput) domainInput.value = record.domainId || '';
             if (slugInput) slugInput.value = record.routeSlug || '';
