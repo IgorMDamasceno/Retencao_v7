@@ -375,7 +375,11 @@
       <div class="card rounded-2xl p-6 space-y-5">
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <h2 class="text-lg font-semibold text-slate-100">Integração de Operações com API</h2>
-          <button id="btn-reset-operacao-integracao" class="text-xs text-slate-400 hover:text-slate-200">Limpar formulário</button>
+          <div class="flex items-center gap-3">
+            <span id="operacao-integracao-prefill-indicator" class="hidden text-xs font-medium text-sky-300 bg-sky-500/10 border border-sky-400/30 px-3 py-1 rounded-lg">Novo registro baseado em configuração existente</span>
+            <span id="operacao-integracao-mode-indicator" class="hidden text-xs font-medium text-amber-300 bg-amber-500/10 border border-amber-400/30 px-3 py-1 rounded-lg">Editando configuração existente</span>
+            <button id="btn-reset-operacao-integracao" class="text-xs text-slate-400 hover:text-slate-200">Limpar formulário</button>
+          </div>
         </div>
         <form id="form-operacao-integracao" class="grid md:grid-cols-5 gap-4">
           <input type="hidden" id="operacao-integracao-id" />
@@ -574,11 +578,16 @@
         detailedChart: null,
         detailedMetricMenuCleanup: null,
         analysis: null,
-        syncingLinkRouter: false
+        syncingLinkRouter: false,
+        integrationPrefillNoticeShown: false
       };
 
       var loadingTimeoutId = null;
       var loadingDelayedHintShown = false;
+      var integrationFormEl = null;
+      var integrationSubmitButton = null;
+      var integrationEditIndicator = null;
+      var integrationPrefillIndicator = null;
 
       function parseRouteKey(value) {
         if (value == null) {
@@ -1043,6 +1052,8 @@
         }
         var integrationForm = document.getElementById('form-operacao-integracao');
         if (integrationForm) {
+          integrationFormEl = integrationForm;
+          integrationSubmitButton = integrationForm.querySelector('button[type="submit"]');
           integrationForm.addEventListener('submit', function (ev) {
             ev.preventDefault();
             salvarOperacaoIntegracao();
@@ -1053,6 +1064,93 @@
           salvarTrafego();
         });
         document.getElementById('btn-trafego-cancel').addEventListener('click', resetTrafegoForm);
+        setIntegrationFormCreateMode();
+      }
+
+      function getIntegrationFormElement() {
+        if (!integrationFormEl || !document.body.contains(integrationFormEl)) {
+          integrationFormEl = document.getElementById('form-operacao-integracao');
+        }
+        return integrationFormEl;
+      }
+
+      function getIntegrationSubmitButton() {
+        if (!integrationSubmitButton || !document.body.contains(integrationSubmitButton)) {
+          var form = getIntegrationFormElement();
+          integrationSubmitButton = form ? form.querySelector('button[type="submit"]') : null;
+        }
+        return integrationSubmitButton;
+      }
+
+      function getIntegrationEditIndicator() {
+        if (!integrationEditIndicator || !document.body.contains(integrationEditIndicator)) {
+          integrationEditIndicator = document.getElementById('operacao-integracao-mode-indicator');
+        }
+        return integrationEditIndicator;
+      }
+
+      function getIntegrationPrefillIndicator() {
+        if (!integrationPrefillIndicator || !document.body.contains(integrationPrefillIndicator)) {
+          integrationPrefillIndicator = document.getElementById('operacao-integracao-prefill-indicator');
+        }
+        return integrationPrefillIndicator;
+      }
+
+      function setIntegrationFormCreateMode(options) {
+        var form = getIntegrationFormElement();
+        if (form) {
+          form.dataset.mode = 'create';
+          delete form.dataset.editingId;
+        }
+        var submit = getIntegrationSubmitButton();
+        if (submit) {
+          submit.textContent = 'Salvar';
+        }
+        var idInput = document.getElementById('operacao-integracao-id');
+        if (idInput) {
+          idInput.value = '';
+        }
+        var editIndicator = getIntegrationEditIndicator();
+        if (editIndicator) {
+          editIndicator.classList.add('hidden');
+        }
+        var prefillIndicator = getIntegrationPrefillIndicator();
+        if (prefillIndicator) {
+          if (options && options.showPrefill) {
+            prefillIndicator.classList.remove('hidden');
+          } else {
+            prefillIndicator.classList.add('hidden');
+          }
+        }
+      }
+
+      function setIntegrationFormEditMode(id) {
+        var form = getIntegrationFormElement();
+        if (form) {
+          form.dataset.mode = 'editing';
+          form.dataset.editingId = id || '';
+        }
+        var submit = getIntegrationSubmitButton();
+        if (submit) {
+          submit.textContent = 'Atualizar';
+        }
+        var idInput = document.getElementById('operacao-integracao-id');
+        if (idInput) {
+          idInput.value = id || '';
+        }
+        var editIndicator = getIntegrationEditIndicator();
+        if (editIndicator) {
+          editIndicator.classList.remove('hidden');
+        }
+        var prefillIndicator = getIntegrationPrefillIndicator();
+        if (prefillIndicator) {
+          prefillIndicator.classList.add('hidden');
+        }
+      }
+
+      function isIntegrationFormEditing() {
+        var form = getIntegrationFormElement();
+        return !!(form && form.dataset.mode === 'editing');
       }
 
       function bindSearchInputs() {
@@ -1376,36 +1474,36 @@
         var handler = function (ev) {
           var operation = ev.target.value;
           var map = state.operationIntegrationMap || {};
-          var idInput = document.getElementById('operacao-integracao-id');
           var companyInput = document.getElementById('operacao-integracao-empresa');
           var domainInput = document.getElementById('operacao-integracao-dominio');
           var slugInput = document.getElementById('operacao-integracao-slug');
           var trafficInput = document.getElementById('operacao-integracao-trafego');
           var activeInput = document.getElementById('operacao-integracao-ativo');
           var records = operation ? map[operation] || [] : [];
-          var record = null;
-          if (records.length === 1) {
-            record = records[0];
-          }
-          if (idInput) {
-            // Ao selecionar uma operação sugerida, sempre consideramos uma nova configuração
-            // para evitar que o salvamento sobrescreva automaticamente o registro existente
-            // sugerido. A edição explícita continua disponível através do botão "Editar" na tabela.
-            idInput.value = '';
-          }
+          var record = records.length === 1 ? records[0] : null;
+          var wasEditing = isIntegrationFormEditing();
+          setIntegrationFormCreateMode({ showPrefill: !!record });
           if (record) {
             if (companyInput) companyInput.value = record.companyId || '';
             if (domainInput) domainInput.value = record.domainId || '';
             if (slugInput) slugInput.value = record.routeSlug || '';
             if (trafficInput) trafficInput.value = record.trafficType || '';
             if (activeInput) activeInput.checked = !!record.active;
+            if (wasEditing) {
+              showToast('Os dados da configuração atual foram carregados como referência. Ao salvar, um novo registro será criado.', 'info');
+            } else if (!state.integrationPrefillNoticeShown) {
+              showToast('Os campos foram preenchidos com a configuração atual. Ao salvar será criada uma nova integração.', 'info');
+              state.integrationPrefillNoticeShown = true;
+            }
           } else {
-            if (idInput) idInput.value = '';
             if (companyInput) companyInput.value = '';
             if (domainInput) domainInput.value = '';
             if (slugInput) slugInput.value = '';
             if (trafficInput) trafficInput.value = '';
             if (activeInput) activeInput.checked = false;
+            if (wasEditing) {
+              showToast('Saímos do modo de edição. Preencha os dados para criar uma nova integração.', 'info');
+            }
           }
         };
         select._integrationChangeHandler = handler;
@@ -1503,7 +1601,7 @@
             var id = btn.getAttribute('data-id');
             var found = (state.config.operationIntegrations || []).find(function (item) { return item.id === id; });
             if (!found) return;
-            document.getElementById('operacao-integracao-id').value = found.id || '';
+            setIntegrationFormEditMode(found.id || '');
             document.getElementById('operacao-integracao-operacao').value = found.operation || '';
             document.getElementById('operacao-integracao-empresa').value = found.companyId || '';
             document.getElementById('operacao-integracao-dominio').value = found.domainId || '';
@@ -1810,6 +1908,8 @@
       }
 
       function salvarOperacaoIntegracao() {
+        var form = getIntegrationFormElement();
+        var isEditing = form && form.dataset.mode === 'editing';
         var payload = {
           id: document.getElementById('operacao-integracao-id').value,
           operation: document.getElementById('operacao-integracao-operacao').value,
@@ -1819,6 +1919,17 @@
           routeSlug: document.getElementById('operacao-integracao-slug').value,
           active: document.getElementById('operacao-integracao-ativo').checked
         };
+        if (isEditing) {
+          if (!payload.id) {
+            payload.id = form && form.dataset.editingId ? form.dataset.editingId : '';
+          }
+          if (!payload.id) {
+            showToast('Não foi possível identificar a integração em edição. Clique em "Editar" novamente.', 'error');
+            return;
+          }
+        } else {
+          payload.id = '';
+        }
         if (!payload.operation) {
           showToast('Selecione a operação.', 'error');
           return;
@@ -1883,7 +1994,8 @@
       }
 
       function resetOperacaoIntegracaoForm() {
-        document.getElementById('operacao-integracao-id').value = '';
+        setIntegrationFormCreateMode();
+        state.integrationPrefillNoticeShown = false;
         var select = document.getElementById('operacao-integracao-operacao');
         if (select) {
           select.value = '';
